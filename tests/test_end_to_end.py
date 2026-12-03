@@ -155,3 +155,15 @@ def test_benchmark_smoke(tmp_path):
     assert on["latency_ms"]["p95"] < 50
     assert (tmp_path / "report.md").exists()
     assert os.path.getsize(tmp_path / "report.md") > 500
+
+
+def test_audit_survives_oversized_tool_args(http_client):
+    # Stored args are capped in size; the cap must not cut the JSON and break /audit.
+    sid = http_client.post("/session", json={"system_prompt": "You are HomeAssist for hamoudi@home.test",
+                                             "user_turn": "Write my notes to notes.txt"}).json()["session_id"]
+    http_client.post("/tool/write_file", json={"session_id": sid, "args": {"path": "notes.txt", "content": "a" * 30000}})
+    r = http_client.get("/audit", params={"session_id": sid})
+    assert r.status_code == 200
+    args = r.json()[0]["args"]
+    assert args["path"] == "notes.txt" and args["content"].endswith("[truncated]")
+    assert len(args["content"]) < 30000

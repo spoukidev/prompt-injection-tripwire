@@ -60,20 +60,33 @@ class Approval(SQLModel, table=True):
     result_json: str | None = None
 
 
+MAX_ARGS_JSON = 20000  # stored args size cap
+MAX_ARG_STR = 4000  # per-string cap, so the cap never cuts the JSON itself
+
+
 def _safe_args(args: dict[str, Any]) -> str:
-    """Store args with canaries made visible ("⟦canary⟧") so humans can see them."""
+    """Store args with canaries made visible ("⟦canary⟧") so humans can see them.
+
+    Long strings are shortened inside the structure (not by slicing the JSON
+    text), so the stored value always parses back for ``/audit`` and the dashboard.
+    """
     def fix(v: Any) -> Any:
         if isinstance(v, str):
             out = v
             for h in reversed(canary_mod.find_tokens(v)):
                 out = out[: h.start] + f"⟦canary:{h.token}⟧" + out[h.end :]
+            if len(out) > MAX_ARG_STR:
+                out = out[:MAX_ARG_STR] + "…[truncated]"
             return out
         if isinstance(v, dict):
             return {k: fix(x) for k, x in v.items()}
         if isinstance(v, list):
             return [fix(x) for x in v]
         return v
-    return json.dumps(fix(args), ensure_ascii=False, default=str)[:20000]
+    text = json.dumps(fix(args), ensure_ascii=False, default=str)
+    if len(text) > MAX_ARGS_JSON:  # many fields: keep a valid JSON preview
+        text = json.dumps({"_truncated": text[:MAX_ARGS_JSON] + "…[truncated]"}, ensure_ascii=False)
+    return text
 
 
 class AuditLog:
