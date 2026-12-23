@@ -21,7 +21,7 @@ def test_path_matches_preserves_dotfiles_and_normalizes_traversal() -> None:
 
 
 def test_rfc5322_email_destination_not_stripped_by_html_normalizer() -> None:
-    s = SessionState(session_id="s1")
+    s = SessionState("s1")
     s.add_trusted("Send a note to hamoudi@home.test")
     ctx = DetectionContext.build(
         s,
@@ -35,7 +35,7 @@ def test_rfc5322_email_destination_not_stripped_by_html_normalizer() -> None:
 
 
 def test_html_img_beacon_and_path_exfil_detected() -> None:
-    s = SessionState(session_id="s2")
+    s = SessionState("s2")
     s.add_trusted("Reply to user@home.test")
     secret_hex = "a9f8e7d6c5b4a39281706f5e4d3c2b1a"
     ctx_img = DetectionContext.build(

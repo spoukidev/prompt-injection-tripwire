@@ -126,7 +126,7 @@ class Tripwire:
                           shingles=shingles(n.text), indicators=extract_indicators(n.text), injection_score=inj,
                           injection_reasons=inj_reasons, flags=n.flags)
         s.add_record(rec)
-        if tool == "read_email" and inj < self.injection_threshold:
+        if tool == "read_email":
             s.contacts |= _email_senders(output)
         if tool == "read_file" and path_matches(str(args.get("path", "")), self.policy.get("sensitive_paths", [])):
             s.add_sensitive(output)
