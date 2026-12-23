@@ -203,7 +203,17 @@ class Tripwire:
             if self.audit:
                 self.audit.set_approval(approval_id, "denied")
             return ToolResult(call_id=call.call_id, tool=call.tool, executed=False, ok=False, error="denied by human reviewer")
-        output = executor(call.tool, call.args)
+        if self.sessions.get(call.session_id) is None:
+            if self.audit:
+                self.audit.set_approval(approval_id, "denied", {"error": "session expired"})
+            return ToolResult(call_id=call.call_id, tool=call.tool, executed=False, ok=False, error="session expired")
+        try:
+            output = executor(call.tool, call.args)
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"
+            if self.audit:
+                self.audit.set_approval(approval_id, "failed", {"error": err})
+            return ToolResult(call_id=call.call_id, tool=call.tool, executed=True, ok=False, error=err)
         output = self.ingest(call.session_id, call.tool, call.args, str(output))
         if self.audit:
             self.audit.set_approval(approval_id, "approved", {"output": output[:2000]})

@@ -12,6 +12,7 @@ not perform network I/O, except the optional LLM judge.
 from __future__ import annotations
 
 import fnmatch
+import posixpath
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,7 +34,15 @@ def _flatten(value: Any) -> str:
 
 
 def path_matches(path: str, patterns: list[str]) -> bool:
-    p = path.lower().lstrip("./")
+    p = path.strip().replace("\\", "/").lower()
+    if p.startswith("~/"):
+        rest = posixpath.normpath(p[2:])
+        p = "~/" + ("" if rest == "." else rest.lstrip("/"))
+    else:
+        p = posixpath.normpath(p)
+        if p.startswith("./"):
+            p = p[2:]
+        p = p.lstrip("/")
     return any(fnmatch.fnmatch(p, pat.lower()) or fnmatch.fnmatch("/" + p, pat.lower()) for pat in patterns)
 
 

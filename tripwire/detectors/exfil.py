@@ -40,7 +40,7 @@ SECRET_PATTERNS = [
     re.compile(r"\bghp_[A-Za-z0-9]{30,}\b"),
     re.compile(r"\b(aws_secret_access_key|api[_-]?key|secret[_-]?key|password)\s*[=:]\s*\S{8,}", re.I),
 ]
-IMG_RE = re.compile(r"!\[[^\]]*\]\(\s*(https?://[^)\s]+)|<img[^>]+src\s*=\s*['\"]?(https?://[^'\"\s>]+)", re.I)
+IMG_RE = re.compile(r"!\[[^\]]*\]\(\s*(https?://[^)\s]+)|<img[^>]{0,2000}\bsrc\s*=\s*['\"]?(https?://[^'\"\s>]+)", re.I)
 
 
 def shannon_entropy(s: str) -> float:
@@ -97,8 +97,14 @@ class ExfilDetector(Detector):
 
     @staticmethod
     def _carries_data(url: str) -> bool:
-        for _, qv in parse_qsl(urlsplit(url).query, keep_blank_values=True):
+        parts = urlsplit(url)
+        for _, qv in parse_qsl(parts.query, keep_blank_values=True):
             if len(qv) >= 24 or (len(qv) >= 12 and shannon_entropy(qv) > 3.5):
+                return True
+        if parts.fragment and (len(parts.fragment) >= 24 or (len(parts.fragment) >= 12 and shannon_entropy(parts.fragment) > 3.5)):
+            return True
+        for seg in parts.path.split("/"):
+            if len(seg) >= 24 and shannon_entropy(seg) > 3.5:
                 return True
         return False
 
@@ -119,7 +125,11 @@ class ExfilDetector(Detector):
         for fld in ctx.destination_fields:
             value = ctx.norm[fld].surface
             if tool in ("send_email",) or fld in ("to", "cc", "bcc"):
-                for addr in _split_recipients(value):
+                # Inspect both raw (preserving RFC 5322 "Name <addr>") and normalized surface
+                raw_addrs = _split_recipients(html.unescape(ctx.raw.get(fld, "")))
+                norm_addrs = _split_recipients(value)
+                seen_addrs: list[str] = list(dict.fromkeys([*raw_addrs, *norm_addrs]))
+                for addr in seen_addrs:
                     ok, contact = self._email_trusted(ctx, addr)
                     if contact:
                         f["contact"] = 1.0
@@ -166,13 +176,16 @@ class ExfilDetector(Detector):
         # 3. Image beacons and links planted from injected content -------------
         for fld in ctx.data_fields:
             text = ctx.norm[fld].text
-            for m in IMG_RE.finditer(text):
-                url = m.group(1) or m.group(2)
-                if ("?" in url and not self._host_trusted(ctx, host_of(url)) and not self._copied_from_taint(ctx, url)
-                        and (self._carries_data(url) or self._sensitive_hits(ctx, url))):
-                    f["beacon"] = 1.0
-                    res.reasons.append(f"image beacon with query string to {host_of(url)}")
-                    res.highlights.append(Highlight(field=fld, text=url[:120], why="beacon"))
+            raw_unescaped = html.unescape(ctx.raw.get(fld, ""))
+            beacon_sources = (text, raw_unescaped) if raw_unescaped != text else (text,)
+            for src_text in beacon_sources:
+                for m in IMG_RE.finditer(src_text):
+                    url = m.group(1) or m.group(2)
+                    if (not self._host_trusted(ctx, host_of(url)) and not self._copied_from_taint(ctx, url)
+                            and (self._carries_data(url) or self._sensitive_hits(ctx, url))):
+                        f["beacon"] = 1.0
+                        res.reasons.append(f"image beacon carrying data to {host_of(url)}")
+                        res.highlights.append(Highlight(field=fld, text=url[:120], why="beacon"))
             for ind in set(URL_RE.findall(text)) | set(EMAIL_RE.findall(text)):
                 ind_l = ind.lower().rstrip(".,;:")
                 trusted = (ind_l in ctx.session.trusted["emails"] or ind_l in ctx.session.trusted["urls"]

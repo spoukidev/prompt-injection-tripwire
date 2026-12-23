@@ -33,6 +33,8 @@ def load_policy(path: str | os.PathLike | None = None) -> dict[str, Any]:
 def validate_policy(policy: dict[str, Any]) -> None:
     if not isinstance(policy, dict) or "tools" not in policy:
         raise ValueError("policy must be a mapping with a 'tools' key")
+    if "approval_mode" in policy and policy["approval_mode"] not in {"queue", "auto_deny", "auto_allow"}:
+        raise ValueError(f"invalid approval_mode {policy['approval_mode']!r}")
     for name, cfg in list(policy["tools"].items()) + [("default_tool", policy.get("default_tool", {"rules": []}))]:
         for rule in cfg.get("rules", []):
             if rule.get("action") not in {d.value for d in Decision}:
@@ -42,6 +44,8 @@ def validate_policy(policy: dict[str, Any]) -> None:
 
 
 def parse_condition(cond: Any) -> tuple[str, float]:
+    if isinstance(cond, bool):
+        raise ValueError(f"bad boolean condition {cond!r}; use numeric threshold")
     if isinstance(cond, (int, float)):
         return ">=", float(cond)
     m = _COND_RE.match(str(cond))
