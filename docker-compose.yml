@@ -16,7 +16,7 @@ services:
   attacker:
     <<: *app
     command: ["uvicorn", "attacks.server:app", "--host", "0.0.0.0", "--port", "8081"]
-    ports: ["8081:8081"]
+    ports: ["127.0.0.1:8081:8081"]
     healthcheck:
       test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8081/health').raise_for_status()"]
       interval: 5s
@@ -26,7 +26,7 @@ services:
   proxy:
     <<: *app
     command: ["uvicorn", "tripwire.server:app", "--host", "0.0.0.0", "--port", "8080"]
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     environment:
       ATTACKER_URL: http://attacker:8081
       TRIPWIRE_DB: sqlite:////app/results/audit.db
@@ -46,7 +46,7 @@ services:
   dashboard:
     <<: *app
     command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
     environment:
       TRIPWIRE_URL: http://proxy:8080
     depends_on:

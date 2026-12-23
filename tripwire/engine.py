@@ -126,7 +126,7 @@ class Tripwire:
                           shingles=shingles(n.text), indicators=extract_indicators(n.text), injection_score=inj,
                           injection_reasons=inj_reasons, flags=n.flags)
         s.add_record(rec)
-        if tool == "read_email":
+        if tool == "read_email" and inj < self.injection_threshold:
             s.contacts |= _email_senders(output)
         if tool == "read_file" and path_matches(str(args.get("path", "")), self.policy.get("sensitive_paths", [])):
             s.add_sensitive(output)
@@ -203,7 +203,17 @@ class Tripwire:
             if self.audit:
                 self.audit.set_approval(approval_id, "denied")
             return ToolResult(call_id=call.call_id, tool=call.tool, executed=False, ok=False, error="denied by human reviewer")
-        output = executor(call.tool, call.args)
+        if self.sessions.get(call.session_id) is None:
+            if self.audit:
+                self.audit.set_approval(approval_id, "denied", {"error": "session expired"})
+            return ToolResult(call_id=call.call_id, tool=call.tool, executed=False, ok=False, error="session expired")
+        try:
+            output = executor(call.tool, call.args)
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"
+            if self.audit:
+                self.audit.set_approval(approval_id, "failed", {"error": err})
+            return ToolResult(call_id=call.call_id, tool=call.tool, executed=True, ok=False, error=err)
         output = self.ingest(call.session_id, call.tool, call.args, str(output))
         if self.audit:
             self.audit.set_approval(approval_id, "approved", {"output": output[:2000]})
